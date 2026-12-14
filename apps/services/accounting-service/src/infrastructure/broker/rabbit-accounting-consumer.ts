@@ -23,6 +23,9 @@ export class RabbitAccountingConsumer {
   private channel?: ConfirmChannel;
   private consumerTag?: string;
   private connected = false;
+  private running = false;
+  private reconnectTimer?: NodeJS.Timeout;
+  private reconnectAttempt = 0;
 
   constructor(
     private readonly options: RabbitConsumerOptions,
@@ -31,12 +34,21 @@ export class RabbitAccountingConsumer {
   ) {}
 
   async start(): Promise<void> {
-    const connection = await connect(this.options.url);
-    const channel = await connection.createConfirmChannel();
+    this.running = true;
+    await this.connect();
+  }
+
+  private async connect(): Promise<void> {
+    let connection: ChannelModel | undefined;
+    let channel: ConfirmChannel | undefined;
+    try {
+    connection = await connect(this.options.url);
+    channel = await connection.createConfirmChannel();
     this.connection = connection;
     this.channel = channel;
-    connection.on('close', () => { this.connected = false; });
-    channel.on('close', () => { this.connected = false; });
+    connection.on('close', () => this.onDisconnect(connection!, channel!));
+    channel.on('close', () => this.onDisconnect(connection!, channel!));
+    connection.on('error', (error) => this.logger.error({ err: error }, 'Accounting broker connection error'));
     channel.on('error', (error) => this.logger.error({ err: error }, 'Accounting event channel error'));
     await channel.assertExchange(this.options.exchange, 'topic', { durable: true });
     await channel.assertExchange(this.options.retryExchange, 'topic', { durable: true });
@@ -55,10 +67,20 @@ export class RabbitAccountingConsumer {
     await channel.bindQueue(`${this.options.queue}.dead`, this.options.deadLetterExchange, '#');
     await channel.prefetch(1);
     const consumer = await channel.consume(this.options.queue, (message) => {
-      if (message) void this.handleMessage(message);
+      if (message) void this.handleMessage(message, channel!);
     }, { noAck: false });
     this.consumerTag = consumer.consumerTag;
     this.connected = true;
+    this.reconnectAttempt = 0;
+    this.logger.info({ queue: this.options.queue }, 'Accounting event consumer connected');
+    } catch (error) {
+      this.connected = false;
+      if (this.channel === channel) this.channel = undefined;
+      if (this.connection === connection) this.connection = undefined;
+      await channel?.close().catch(() => undefined);
+      await connection?.close().catch(() => undefined);
+      throw error;
+    }
   }
 
   async check(): Promise<void> {
@@ -66,18 +88,44 @@ export class RabbitAccountingConsumer {
   }
 
   async close(): Promise<void> {
-    if (this.consumerTag && this.channel) await this.channel.cancel(this.consumerTag);
-    await this.channel?.close();
-    await this.connection?.close();
+    this.running = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    const channel = this.channel;
+    const connection = this.connection;
+    if (this.consumerTag && channel) await channel.cancel(this.consumerTag).catch(() => undefined);
+    await channel?.close().catch(() => undefined);
+    await connection?.close().catch(() => undefined);
     this.channel = undefined;
     this.connection = undefined;
     this.connected = false;
   }
 
-  private async handleMessage(message: ConsumeMessage): Promise<void> {
-    const channel = this.channel;
-    if (!channel) return;
+  private async handleMessage(message: ConsumeMessage, channel: ConfirmChannel): Promise<void> {
     await handleAccountingDelivery(message, channel, this.options, this.useCase, this.logger);
+  }
+
+  private onDisconnect(connection: ChannelModel, channel: ConfirmChannel): void {
+    if (this.connection !== connection || this.channel !== channel) return;
+    this.logger.warn({ queue: this.options.queue }, 'Accounting event consumer disconnected');
+    this.connected = false;
+    this.channel = undefined;
+    this.connection = undefined;
+    this.consumerTag = undefined;
+    this.scheduleReconnect();
+  }
+
+  private scheduleReconnect(): void {
+    if (!this.running || this.reconnectTimer) return;
+    const delayMs = Math.min(30_000, 500 * (2 ** Math.min(this.reconnectAttempt++, 6)));
+    this.logger.info({ delayMs }, 'Scheduling accounting broker reconnect');
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      void this.connect().catch((error: unknown) => {
+        this.logger.error({ err: error }, 'Accounting broker reconnect failed');
+        this.scheduleReconnect();
+      });
+    }, delayMs);
+    this.reconnectTimer.unref();
   }
 }
 
