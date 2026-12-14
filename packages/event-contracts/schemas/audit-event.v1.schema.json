@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stock-management.local/contracts/audit-event.v1.schema.json",
+  "title": "AuditEventV1",
+  "description": "Critical business action from an authenticated source-service publisher. sourceService is derived from publisher identity and is deliberately absent from the payload.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "eventId", "actorId", "action", "recordType", "recordId", "occurredAt", "outcome"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "action": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "recordType": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "recordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "siteId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "outcome": { "type": "string", "enum": ["SUCCESS", "FAILURE"] },
+    "correlationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "causationId": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}
