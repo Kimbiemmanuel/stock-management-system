@@ -1,41 +1,43 @@
 # AUD — Audit Service Design
 
-## Requirements from the supplied use cases
+## Requirements extracted from supplied use cases
 
-- Business services submit critical-action events with an actor, action, affected record, timestamp, and outcome.
-- AUD validates required metadata, prevents duplicate event ingestion, and keeps a protected history.
+- Business services submit critical action events with an actor, action, affected record, timestamp and outcome.
+- AUD validates required metadata, prevents duplicate ingestion and preserves a protected history.
 - Authorized auditors/supervisors can read events chronologically, filter by user, action, record and date, and export them.
-- The integrity use case checks for missing, altered, or inconsistent records and reports when verification is incomplete.
-- Ordinary users cannot edit or delete audit history. AUD supplements source-service transaction records and does not replace them.
-- Read access must be limited to approved IAM permissions and data scope.
+- Integrity verification detects missing, altered or inconsistent entries and reports verification status.
+- Ordinary users cannot edit or delete audit history. AUD supplements, but does not replace, the source service's transaction record.
+- Read access is limited by IAM permission and approved site scope.
 
-## Approved implementation choices
+## Approved design and implemented service core
 
-- Use an append-only PostgreSQL ledger with a SHA-256 previous-entry hash chain.
-- Serialize writes against one chain head so concurrent service instances cannot produce competing chain order.
-- Identical delivery of an existing event ID is treated as a safe retry; reusing an ID with different event data is rejected.
-- Reads are chronological and honor a site scope supplied by the authorization boundary.
+- PostgreSQL append-only ledger with unique event IDs and serialized SHA-256 hash-chain appends. A database trigger rejects row updates/deletes and table truncation.
+- Identical deliveries are idempotent; conflicting reuse of an event ID is rejected.
+- RabbitMQ event ingestion uses the `AuditEventV1` schema and routing key `audit.{SERVICE_CODE}.critical-action.v1`. AUD derives source identity from the routing key, validates the body, commits before acknowledgment, retries transient failures with delay, and sends malformed/conflicting/exhausted deliveries to a dead-letter queue.
+- The source publisher must authenticate by broker ACL and provide a durable outbox with publisher confirms. Those source-side components are not yet implemented or verified.
+- IAM decision adapter forwards the caller bearer and workload credential to the proposed decision endpoint; denied, expired, malformed or unavailable decisions do not grant access.
+- HTTP offers scoped chronological reads, hash-chain verification and bounded JSON/CSV export. Export requests are themselves recorded.
+- Readiness reports healthy only when PostgreSQL, IAM and RabbitMQ are reachable; liveness reports process health only.
 
-## Proposed event envelope
+## Current integration status
 
-The current API proposal requires `eventId`, `actorId`, `action`, `recordType`, `recordId`, `occurredAt`, and `outcome`. `sourceService` is derived from authenticated service identity rather than trusted from the message body. Optional `siteId` is proposed to support site-scoped reads; the event catalog and site-reference semantics need agreement with the source services.
+The IAM, Stock Management and Invoicing services are placeholders in this checkout. They must adopt the approved v1 permission/event interfaces and publish contract tests. IAM operation names, service credentials, role mapping, global scope, and site-less event access require live owner agreement and verification. The RabbitMQ topology and consumer are implemented locally, but broker ACLs, credentials, producer outboxes, delivery confirmations and end-to-end retries have not been tested with source publishers.
 
-The ledger hashes the canonical version-1 envelope, sequence number, and prior hash. A database trigger blocks update/delete operations on stored audit events. A full chain verification recalculates every event in sequence and checks the stored chain head. This detects altered entries, missing sequence numbers, and a mismatched head. A party able to rewrite both the ledger and its head could still reconstruct a matching chain; an external checkpoint or write-once storage would be needed to protect against that level of privileged tampering.
+Database migrations and an integration smoke script are present, but require a reachable dedicated PostgreSQL database ending `_test`. They have not been applied or verified here.
 
-## Dependencies and incomplete integrations
+## Security, retention and integrity decisions still required
 
-- IAM must supply authenticated service identity for ingestion and approved read/verify scopes. The runtime currently uses a fail-closed, unconfigured adapter, so audit endpoints return `IAM_UNAVAILABLE` until IAM is wired.
-- The architecture report depicts RabbitMQ event delivery, but no versioned event catalog, envelope, broker credentials, retry/dead-letter policy, or source-service publisher contract exists. The HTTP endpoint is a proposed development/API boundary and is not a completed RabbitMQ integration.
-- ACC/HOD and other services must agree which actions are critical, who the actor is for automated actions, stable event IDs, and the site attribution rules.
+- Approve numeric retention, legal holds, archival, purge and restore policy. No purge job is enabled.
+- Choose an independently controlled, write-once checkpoint destination and signing-key owner. The local hash chain cannot detect an administrator rewriting both the ledger and chain head without external evidence.
+- Approve export field sensitivity and global/site scope rules with IAM. Current export cap is 5000 rows.
+- Establish recovery, retry/DLQ operations and alerts.
 
-## Decisions still open
+AUD refuses production mode until retention enforcement and signed external checkpoint operations are implemented and tested. A configured URL by itself does not satisfy this gate.
 
-- Retention period and any legal/accounting holds. No expiry or purge job is implemented; the append-only trigger means deletion requires an explicitly approved archival/retention design.
-- IAM permission identifiers, role mapping, and site-scope rules.
-- Export formats, query-size limits, sensitive-field policy, and how to audit export requests.
-- Whether integrity checks run on demand only or on a scheduled cadence, who receives failures, and where chain checkpoints should be anchored.
-- Final event transport and durable retry/acknowledgment behavior for offline shops.
+## Offline-first considerations and limits
+
+When a shop cannot reach central RabbitMQ, source services need a durable local outbox and later retry with stable event IDs. AUD acknowledges only after PostgreSQL persistence; retries remain safe through event-ID deduplication. This service does not copy databases, implement local replication or assign ownership to the unconfirmed Sync service. Local shop deployment and replay behavior remain architecture decisions.
 
 ## Operational limits
 
-The single chain-head lock gives straightforward, verifiable ordering but serializes ledger writes. The integrity endpoint scans in database batches but currently checks the whole chain; very large histories should move to a background verification job after performance targets are agreed. Local/offline event buffering and cloud reconciliation are not implemented because the Sync ownership and delivery contract remain undecided.
+One global chain-head lock serializes appends. Load-test against agreed throughput. Integrity verification scans the full chain in pages; high volumes may require a background process. Production operations also need backup/restore verification, secured DB privileges, TLS, secret rotation, broker monitoring, IAM contract tests and deployment-environment security/load testing.

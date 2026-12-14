@@ -13,8 +13,10 @@ export type AppendResult = { record: AuditEventRecord; duplicate: boolean };
 export interface AuditEventRepository {
   append(sourceService: string, event: AuditEventInput): Promise<AppendResult>;
   list(filters: AuditEventFilters, siteScope: SiteScope): Promise<AuditEventRecord[]>;
-  forEachForIntegrity(visitor: (record: AuditEventRecord) => boolean): Promise<number>;
-  chainHead(): Promise<{ sequence: bigint; hash: string }>;
+  readIntegritySnapshot(visitor: (record: AuditEventRecord) => boolean): Promise<{
+    checkedEntries: number;
+    head: { sequence: bigint; hash: string };
+  }>;
 }
 
 export class AuditService {
@@ -28,14 +30,28 @@ export class AuditService {
     return this.repository.list(filters, siteScope);
   }
 
+  async export(filters: AuditEventFilters, siteScope: SiteScope, maxRows = 5_000): Promise<{ items: AuditEventRecord[]; truncated: boolean }> {
+    const items: AuditEventRecord[] = [];
+    let afterSequence = filters.afterSequence;
+    while (items.length < maxRows) {
+      const pageLimit = Math.min(200, maxRows - items.length);
+      const page = await this.repository.list({ ...filters, afterSequence, limit: pageLimit }, siteScope);
+      if (page.length === 0) return { items, truncated: false };
+      items.push(...page);
+      afterSequence = page[page.length - 1]!.sequence;
+      if (page.length < pageLimit) return { items, truncated: false };
+    }
+    return { items, truncated: true };
+  }
+
   async verifyIntegrity(): Promise<IntegrityReport> {
     let previousHash = INITIAL_CHAIN_HASH;
     let expectedSequence = 1n;
     let checkedEntries = 0;
     let firstBrokenSequence: string | undefined;
 
-    await this.repository.forEachForIntegrity((record) => {
-      const expectedHash = hashEvent(record.sequence, record.sourceService, record, previousHash);
+    const snapshot = await this.repository.readIntegritySnapshot((record) => {
+      const expectedHash = hashEvent(record.sequence, record.sourceService, record, previousHash, record.canonicalizationVersion);
       if (record.sequence !== expectedSequence || record.previousHash !== previousHash || record.entryHash !== expectedHash) {
         firstBrokenSequence = record.sequence.toString();
         return false;
@@ -50,7 +66,7 @@ export class AuditService {
       return { status: 'invalid', checkedEntries, lastSequence: (expectedSequence - 1n).toString(), firstBrokenSequence };
     }
 
-    const head = await this.repository.chainHead();
+    const head = snapshot.head;
     const lastSequence = (expectedSequence - 1n).toString();
     if (head.sequence !== expectedSequence - 1n || head.hash !== previousHash) {
       return {

@@ -2,23 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import pino from 'pino';
 import { AuditService, type AuditEventRepository, type AppendResult } from '../src/application/audit-service.js';
-import type { AuthorizedCaller, AuthorizationPort } from '../src/application/authorization.js';
+import { IamAuthorizationAdapter, type AuthorizedCaller, type AuthorizationPort } from '../src/application/authorization.js';
 import { createApp } from '../src/presentation/http/app.js';
-import {
-  DuplicateAuditEventError,
-  INITIAL_CHAIN_HASH,
-  hashEvent,
-  sameEvent,
-  type AuditEventFilters,
-  type AuditEventInput,
-  type AuditEventRecord,
-  type SiteScope,
-} from '../src/domain/audit-event.js';
+import { DuplicateAuditEventError, INITIAL_CHAIN_HASH, hashEvent, sameEvent, type AuditEventFilters, type AuditEventInput, type AuditEventRecord, type SiteScope } from '../src/domain/audit-event.js';
 
 class MemoryRepository implements AuditEventRepository {
   records: AuditEventRecord[] = [];
   private lastHash = INITIAL_CHAIN_HASH;
-
   async append(sourceService: string, event: AuditEventInput): Promise<AppendResult> {
     const existing = this.records.find((record) => record.eventId === event.eventId);
     if (existing) {
@@ -26,129 +16,105 @@ class MemoryRepository implements AuditEventRepository {
       return { record: existing, duplicate: true };
     }
     const sequence = BigInt(this.records.length + 1);
-    const record: AuditEventRecord = {
-      ...event,
-      sequence,
-      sourceService,
-      previousHash: this.lastHash,
-      entryHash: hashEvent(sequence, sourceService, event, this.lastHash),
-      ingestedAt: new Date('2026-12-14T10:00:00.000Z'),
-    };
-    this.records.push(record);
-    this.lastHash = record.entryHash;
+    const record: AuditEventRecord = { ...event, canonicalizationVersion: 2, sequence, sourceService, previousHash: this.lastHash, entryHash: hashEvent(sequence, sourceService, event, this.lastHash), ingestedAt: new Date('2026-12-14T10:00:00Z') };
+    this.records.push(record); this.lastHash = record.entryHash;
     return { record, duplicate: false };
   }
-
   async list(filters: AuditEventFilters, scope: SiteScope): Promise<AuditEventRecord[]> {
-    return this.records.filter((record) =>
-      (scope === 'all' || (record.siteId !== undefined && scope.includes(record.siteId)))
-      && (!filters.siteId || filters.siteId === record.siteId)
-      && (!filters.actorId || filters.actorId === record.actorId)
-      && (!filters.action || filters.action === record.action)
-      && (!filters.recordType || filters.recordType === record.recordType)
-      && (!filters.recordId || filters.recordId === record.recordId)
-      && (!filters.sourceService || filters.sourceService === record.sourceService)
-      && (!filters.from || record.occurredAt >= filters.from)
-      && (!filters.to || record.occurredAt <= filters.to)
-      && (filters.afterSequence === undefined || record.sequence > filters.afterSequence),
-    ).slice(0, filters.limit);
+    return this.records.filter((record) => (scope === 'all' || (record.siteId !== undefined && scope.includes(record.siteId)))
+      && (!filters.siteId || filters.siteId === record.siteId) && (!filters.actorId || filters.actorId === record.actorId)
+      && (!filters.action || filters.action === record.action) && (!filters.recordType || filters.recordType === record.recordType)
+      && (!filters.recordId || filters.recordId === record.recordId) && (!filters.sourceService || filters.sourceService === record.sourceService)
+      && (!filters.from || record.occurredAt >= filters.from) && (!filters.to || record.occurredAt <= filters.to)
+      && (filters.afterSequence === undefined || record.sequence > filters.afterSequence)).slice(0, filters.limit);
   }
-
-  async forEachForIntegrity(visitor: (record: AuditEventRecord) => boolean): Promise<number> {
-    let count = 0;
-    for (const record of this.records) { count += 1; if (!visitor(record)) break; }
-    return count;
+  async readIntegritySnapshot(visitor: (record: AuditEventRecord) => boolean) {
+    let checkedEntries = 0;
+    for (const record of this.records) { checkedEntries++; if (!visitor(record)) break; }
+    return { checkedEntries, head: { sequence: BigInt(this.records.length), hash: this.lastHash } };
   }
-
-  async chainHead() { return { sequence: BigInt(this.records.length), hash: this.lastHash }; }
 }
 
-const event = (overrides: Partial<AuditEventInput> = {}): AuditEventInput => ({
-  eventId: 'evt-1', actorId: 'user-7', action: 'STOCK_RECEIVED', recordType: 'stock-movement',
-  recordId: 'movement-4', siteId: 'site-1', occurredAt: new Date('2026-12-14T09:00:00.000Z'),
-  outcome: 'SUCCESS', ...overrides,
-});
-
-function authorization(caller: AuthorizedCaller | null = { sourceService: 'STK', siteScope: 'all' }): AuthorizationPort {
-  return { authorize: vi.fn(async () => caller) };
-}
-
+const event = (overrides: Partial<AuditEventInput> = {}): AuditEventInput => ({ schemaVersion: '1.0.0', eventId: 'evt-1', actorId: 'user-7', action: 'STOCK_RECEIVED', recordType: 'stock-movement', recordId: 'movement-4', siteId: 'site-1', occurredAt: new Date('2026-12-14T09:00:00Z'), outcome: 'SUCCESS', ...overrides });
+function authorization(caller: AuthorizedCaller | null = { siteScope: 'all' }): AuthorizationPort { return { authorize: vi.fn(async () => caller), check: vi.fn(async () => {}) }; }
 function harness(repository = new MemoryRepository(), auth = authorization()) {
-  return { http: createApp(pino({ enabled: false }), { check: async () => {} }, new AuditService(repository), auth), repository };
+  return { http: createApp(pino({ enabled: false }), { check: async () => {} }, new AuditService(repository), auth, { check: async () => {} }), repository };
 }
 
 describe('AUD service', () => {
-  it('reports liveness without checking the database', async () => {
+  it('reports liveness without a database check', async () => {
     const check = vi.fn(async () => { throw new Error('database unavailable'); });
-    const response = await request(createApp(pino({ enabled: false }), { check })).get('/health/live');
-    expect(response.status).toBe(200);
+    expect((await request(createApp(pino({ enabled: false }), { check })).get('/health/live')).status).toBe(200);
     expect(check).not.toHaveBeenCalled();
   });
-
-  it('reports service status at the root URL', async () => {
-    const response = await request(createApp(pino({ enabled: false }), { check: async () => {} })).get('/');
+  it('reports ready only when database, IAM and event broker are ready', async () => {
+    const response = await request(createApp(pino({ enabled: false }), { check: async () => {} }, undefined, authorization(), { check: async () => {} })).get('/health/ready');
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ service: 'AUD', status: 'running' });
+    expect(response.body.checks).toEqual({ database: 'ok', iam: 'ok', eventBroker: 'ok' });
+    const unavailable = await request(createApp(pino({ enabled: false }), { check: async () => {} })).get('/health/ready');
+    expect(unavailable.status).toBe(503);
   });
-
-  it('reports readiness when the database check succeeds', async () => {
-    const response = await request(createApp(pino({ enabled: false }), { check: async () => {} })).get('/health/ready');
-    expect(response.status).toBe(200);
-    expect(response.body.checks.database).toBe('ok');
+  it('reports service identity at the root URL', async () => {
+    expect((await request(createApp(pino({ enabled: false }), { check: async () => {} })).get('/')).body).toEqual({ service: 'AUD', status: 'running' });
   });
-
-  it('returns a safe unavailable response when readiness fails', async () => {
+  it('returns a safe unavailable response when database readiness fails', async () => {
     const response = await request(createApp(pino({ enabled: false }), { check: async () => { throw new Error('secret'); } })).get('/health/ready');
-    expect(response.status).toBe(503);
-    expect(response.text).not.toContain('secret');
+    expect(response.status).toBe(503); expect(response.text).not.toContain('secret');
   });
-
-  it('appends an authenticated source event and verifies its hash chain', async () => {
-    const { http, repository } = harness();
-    const result = await request(http).post('/audit-events').send({ ...event(), occurredAt: '2026-12-14T09:00:00.000Z' });
-    expect(result.status).toBe(201);
-    expect(result.body.event.sourceService).toBe('STK');
-    expect(result.body.event.sequence).toBe('1');
+  it('lists ingested events and verifies the hash chain', async () => {
+    const { http, repository } = harness(); await repository.append('STK', event());
+    const list = await request(http).get('/audit-events');
+    expect(list.status).toBe(200); expect(list.body.items[0].sourceService).toBe('STK'); expect(list.body.items[0].sequence).toBe('1');
     expect((await request(http).get('/audit-events/integrity')).body.status).toBe('valid');
+  });
+  it('is idempotent for identical event delivery and rejects changed duplicate IDs', async () => {
+    const repository = new MemoryRepository(); const service = new AuditService(repository); const input = event();
+    expect((await service.ingest('STK', input)).duplicate).toBe(false);
+    expect((await service.ingest('STK', input)).duplicate).toBe(true);
+    await expect(service.ingest('STK', { ...input, outcome: 'FAILURE' })).rejects.toBeInstanceOf(DuplicateAuditEventError);
     expect(repository.records).toHaveLength(1);
   });
-
-  it('is idempotent for identical delivery and conflicts on changed data with the same ID', async () => {
-    const { http, repository } = harness();
-    const payload = { ...event(), occurredAt: '2026-12-14T09:00:00.000Z' };
-    expect((await request(http).post('/audit-events').send(payload)).status).toBe(201);
-    const replay = await request(http).post('/audit-events').send(payload);
-    expect(replay.status).toBe(200);
-    expect(replay.body.duplicate).toBe(true);
-    const conflict = await request(http).post('/audit-events').send({ ...payload, outcome: 'FAILED' });
-    expect(conflict.status).toBe(409);
-    expect(repository.records).toHaveLength(1);
-  });
-
-  it('validates event metadata, rejects source spoofing, and denies unauthorized callers', async () => {
-    const { http } = harness();
-    expect((await request(http).post('/audit-events').send({ eventId: 'evt-1' })).status).toBe(400);
-    expect((await request(http).post('/audit-events').send({ ...event(), sourceService: 'IAM' })).status).toBe(400);
+  it('validates filters and denies unauthorized callers', async () => {
+    expect((await request(harness().http).get('/audit-events?limit=not-a-number')).status).toBe(400);
     expect((await request(harness(new MemoryRepository(), authorization(null)).http).get('/audit-events')).status).toBe(403);
   });
-
-  it('restricts reads to the caller site scope', async () => {
-    const repository = new MemoryRepository();
-    await repository.append('STK', event({ eventId: 'event-site-1', siteId: 'site-1' }));
-    await repository.append('INV', event({ eventId: 'event-site-2', siteId: 'site-2' }));
-    const response = await request(harness(repository, authorization({ siteScope: ['site-1'] })).http).get('/audit-events');
-    expect(response.status).toBe(200);
-    expect(response.body.items.map((item: { siteId: string }) => item.siteId)).toEqual(['site-1']);
+  it('exports an authorized JSON audit set and records the export action', async () => {
+    const repository = new MemoryRepository(); await repository.append('STK', event());
+    const caller = authorization({ principalId: 'auditor-1', siteScope: ['site-1'] });
+    const response = await request(harness(repository, caller).http).get('/audit-events/export?format=json');
+    expect(response.status).toBe(200); expect(response.body.items).toHaveLength(1);
+    expect(repository.records.some((record) => record.action === 'AUDIT_EXPORT' && record.actorId === 'auditor-1')).toBe(true);
   });
-
-  it('detects event tampering and fails closed when IAM is unavailable', async () => {
+  it('neutralizes spreadsheet formula cells in CSV exports', async () => {
+    const repository = new MemoryRepository(); await repository.append('STK', event({ actorId: '=HYPERLINK("https://bad")' }));
+    const response = await request(harness(repository, authorization({ principalId: 'auditor-1', siteScope: ['site-1'] })).http).get('/audit-events/export?format=csv');
+    expect(response.status).toBe(200); expect(response.text).toContain("'=HYPERLINK");
+  });
+  it('restricts reads to the caller site scope and hides site-less events', async () => {
     const repository = new MemoryRepository();
-    await repository.append('STK', event());
-    repository.records[0]!.outcome = 'ALTERED';
+    await repository.append('STK', event({ eventId: 'site-1-event', siteId: 'site-1' }));
+    await repository.append('INV', event({ eventId: 'site-2-event', siteId: 'site-2' }));
+    await repository.append('AUD', event({ eventId: 'unscoped-event', siteId: undefined }));
+    const response = await request(harness(repository, authorization({ siteScope: ['site-1'] })).http).get('/audit-events');
+    expect(response.status).toBe(200); expect(response.body.items.map((item: { eventId: string }) => item.eventId)).toEqual(['site-1-event']);
+  });
+  it('detects event tampering and fails closed without IAM', async () => {
+    const repository = new MemoryRepository(); await repository.append('STK', event()); repository.records[0]!.outcome = 'FAILURE';
     expect((await new AuditService(repository).verifyIntegrity()).status).toBe('invalid');
-    const app = createApp(pino({ enabled: false }), { check: async () => {} }, new AuditService(repository));
-    const response = await request(app).get('/audit-events');
-    expect(response.status).toBe(503);
-    expect(response.body.error.code).toBe('IAM_UNAVAILABLE');
+    const response = await request(createApp(pino({ enabled: false }), { check: async () => {} }, new AuditService(repository))).get('/audit-events');
+    expect(response.status).toBe(503); expect(response.body.error.code).toBe('IAM_UNAVAILABLE');
+  });
+  it('forwards the caller bearer and workload credential to IAM and accepts only live permits', async () => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer user-token');
+      expect(new Headers(init?.headers).get('x-service-credential')).toBe('aud-secret');
+      return new Response(JSON.stringify({ decision: 'PERMIT', principalId: 'user-1', siteIds: ['site-1'], policyVersion: 'v1', expiresAt: '2099-01-01T00:00:00.000Z' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const adapter = new IamAuthorizationAdapter({ baseUrl: 'https://iam.example', serviceCredential: 'aud-secret', timeoutMs: 1000 });
+      const result = await adapter.authorize({ header: () => 'Bearer user-token' } as never, 'audit:read');
+      expect(result).toEqual({ principalId: 'user-1', siteScope: ['site-1'] });
+    } finally { vi.unstubAllGlobals(); }
   });
 });

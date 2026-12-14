@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 export const INITIAL_CHAIN_HASH = '0'.repeat(64);
 
 export type AuditEventInput = {
+  schemaVersion: '1.0.0';
   eventId: string;
   actorId: string;
   action: string;
@@ -10,10 +11,13 @@ export type AuditEventInput = {
   recordId: string;
   siteId?: string;
   occurredAt: Date;
-  outcome: string;
+  outcome: 'SUCCESS' | 'FAILURE';
+  correlationId?: string;
+  causationId?: string;
 };
 
 export type AuditEventRecord = AuditEventInput & {
+  canonicalizationVersion: 1 | 2;
   sequence: bigint;
   sourceService: string;
   previousHash: string;
@@ -55,8 +59,9 @@ export function canonicalEvent(
   sourceService: string,
   input: AuditEventInput,
   previousHash: string,
+  canonicalizationVersion: 1 | 2 = 2,
 ): string {
-  return JSON.stringify({
+  const legacy = {
     canonicalizationVersion: 1,
     sequence: sequence.toString(),
     eventId: input.eventId,
@@ -69,6 +74,14 @@ export function canonicalEvent(
     occurredAt: input.occurredAt.toISOString(),
     outcome: input.outcome,
     previousHash,
+  };
+  if (canonicalizationVersion === 1) return JSON.stringify(legacy);
+  return JSON.stringify({
+    ...legacy,
+    canonicalizationVersion: 2,
+    schemaVersion: input.schemaVersion,
+    correlationId: input.correlationId ?? null,
+    causationId: input.causationId ?? null,
   });
 }
 
@@ -77,11 +90,12 @@ export function hashEvent(
   sourceService: string,
   input: AuditEventInput,
   previousHash: string,
+  canonicalizationVersion: 1 | 2 = 2,
 ): string {
-  return createHash('sha256').update(canonicalEvent(sequence, sourceService, input, previousHash)).digest('hex');
+  return createHash('sha256').update(canonicalEvent(sequence, sourceService, input, previousHash, canonicalizationVersion)).digest('hex');
 }
 
 export function sameEvent(record: AuditEventRecord, sourceService: string, input: AuditEventInput): boolean {
-  return canonicalEvent(record.sequence, record.sourceService, record, record.previousHash)
-    === canonicalEvent(record.sequence, sourceService, input, record.previousHash);
+  return canonicalEvent(record.sequence, record.sourceService, record, record.previousHash, record.canonicalizationVersion)
+    === canonicalEvent(record.sequence, sourceService, input, record.previousHash, record.canonicalizationVersion);
 }

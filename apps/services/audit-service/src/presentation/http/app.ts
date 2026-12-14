@@ -10,12 +10,14 @@ import { auditRoutes } from './audit-routes.js';
 export interface DatabaseHealthCheck {
   check(): Promise<void>;
 }
+export interface IntegrationHealthCheck { check(): Promise<void> }
 
 export function createApp(
   logger: Logger,
   database: DatabaseHealthCheck,
   audit?: AuditService,
   authorization: AuthorizationPort = new UnconfiguredAuthorizationAdapter(),
+  eventBroker?: IntegrationHealthCheck,
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -27,8 +29,12 @@ export function createApp(
   app.get('/health/ready', async (_request, response, next) => {
     try {
       await database.check();
-      const report: HealthReport = { status: 'ok', checks: { database: 'ok' } };
-      response.status(200).json(report);
+      const checks: HealthReport['checks'] = { database: 'ok', iam: 'unavailable', eventBroker: 'unavailable' };
+      try { if (!authorization.check) throw new Error('IAM readiness is not configured'); await authorization.check(); checks.iam = 'ok'; } catch { /* readiness stays fail-closed */ }
+      try { if (!eventBroker) throw new Error('event broker is not configured'); await eventBroker.check(); checks.eventBroker = 'ok'; } catch { /* readiness stays fail-closed */ }
+      const ready = Object.values(checks).every((state) => state === 'ok');
+      const report: HealthReport = { status: ready ? 'ok' : 'unavailable', checks };
+      response.status(ready ? 200 : 503).json(report);
     } catch (error) {
       next(error);
     }
