@@ -1,0 +1,109 @@
+openapi: 3.1.0
+info:
+  title: Product Accounting API (proposal)
+  version: 0.1.0
+  description: >-
+    ACC business endpoints are proposals only. Source fact contracts, IAM
+    permissions, currency precision, and report rules are not agreed.
+servers:
+  - url: http://localhost:3050
+paths:
+  /:
+    get:
+      summary: Service status
+      responses:
+        '200': { description: Service process is responding }
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        '200': { description: Process is alive }
+  /health/ready:
+    get:
+      summary: Database readiness probe
+      responses:
+        '200': { description: Database check succeeded }
+        '503': { description: Database is unavailable }
+  /valuation/preview:
+    post:
+      summary: Preview weighted-average calculation
+      description: >-
+        Demonstration only. Operates on caller-supplied values, does not access
+        stock records, and is not an authoritative valuation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPosition, movement]
+              properties:
+                currentPosition:
+                  type: object
+                  required: [quantity, inventoryValue]
+                  properties:
+                    quantity: { type: string, pattern: '^-?\\d+(\\.\\d+)?$' }
+                    inventoryValue: { type: string, pattern: '^-?\\d+(\\.\\d+)?$' }
+                movement:
+                  type: object
+                  required: [kind, quantity]
+                  properties:
+                    kind: { type: string, enum: [RECEIPT, ISSUE, TRANSFER_IN, TRANSFER_OUT] }
+                    quantity: { type: string, pattern: '^-?\\d+(\\.\\d+)?$' }
+                    unitCost: { type: string, pattern: '^-?\\d+(\\.\\d+)?$' }
+            example:
+              currentPosition: { quantity: '2', inventoryValue: '20' }
+              movement: { kind: RECEIPT, quantity: '2', unitCost: '30' }
+      responses:
+        '200': { description: Non-authoritative exact valuation preview }
+        '400': { description: Invalid request }
+        '422': { description: Invalid valuation inputs }
+  /sites/{siteId}/products/{productId}/valuation:
+    get:
+      summary: Retrieve a product valuation for a site
+      description: Proposed. Values must include source freshness and completeness.
+      security:
+        - PendingIam: []
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { type: string } }
+        - { name: productId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Valuation from approved stock facts }
+        '403': { description: Caller is outside the approved accounting scope }
+        '503': { description: IAM or stock facts are unavailable }
+  /margins/products/{productId}:
+    get:
+      summary: Retrieve product margin for an approved period
+      description: Proposed. Revenue, tax, discount, and credit-note semantics require agreement with Invoicing.
+      security:
+        - PendingIam: []
+      parameters:
+        - { name: productId, in: path, required: true, schema: { type: string } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: siteId, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Margin and the approved calculation basis }
+        '403': { description: Caller is not authorized }
+        '503': { description: IAM, Stock Management, or Invoicing data is unavailable }
+  /reports/product-accounting:
+    get:
+      summary: Retrieve a periodic product-accounting statement
+      description: Proposed. Period eligibility, versions, layout, and export format require agreement.
+      security:
+        - PendingIam: []
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: siteId, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Statement with generation time and completeness information }
+        '403': { description: Caller is not authorized }
+        '503': { description: Required source data is unavailable }
+components:
+  securitySchemes:
+    PendingIam:
+      type: http
+      scheme: bearer
+      bearerFormat: pending-IAM-token-format
+      description: Placeholder only; replace with the approved IAM contract.
