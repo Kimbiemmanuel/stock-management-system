@@ -12,32 +12,17 @@ paths:
   /v1/sites/{siteId}/products/{productId}/valuation:
     get:
       operationId: getProductValuation
+      summary: Retrieve an IAM-authorized weighted-average site valuation
       security: [{ CallerBearer: [] }]
       parameters:
         - { name: siteId, in: path, required: true, schema: { type: string } }
         - { name: productId, in: path, required: true, schema: { type: string } }
       responses:
-        '200':
-          description: Current valuation or explicit incomplete state
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [siteId, productId, currency, quantity, inventoryValue, averageUnitCost, completeness, asOf, policyVersion]
-                properties:
-                  siteId: { type: string }
-                  productId: { type: string }
-                  currency: { type: string, pattern: '^[A-Z]{3}$' }
-                  quantity: { type: string }
-                  inventoryValue: { type: string }
-                  averageUnitCost: { type: [string, 'null'] }
-                  completeness: { type: string, enum: [COMPLETE, INCOMPLETE] }
-                  incompleteReasons: { type: array, items: { type: string } }
-                  asOf: { type: string, format: date-time }
-                  policyVersion: { type: string }
+        '200': { description: Valuation with completeness, source version, as-of time and currency policy version }
         '401': { description: Caller is unauthenticated }
         '403': { description: Caller cannot access the site }
-        '503': { description: Required stock facts are unavailable }
+        '404': { description: No opening snapshot exists yet }
+        '503': { description: IAM, currency policy, or accounting database is unavailable }
   /v1/margins/products/{productId}:
     get:
       operationId: getProductMargin

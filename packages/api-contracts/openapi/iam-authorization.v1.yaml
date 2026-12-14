@@ -27,7 +27,7 @@ paths:
               properties:
                 operation:
                   type: string
-                  enum: [dashboard:read, audit:ingest, audit:read, audit:verify, audit:export]
+                  enum: [dashboard:read, accounting:valuation:read, accounting:reports:read, accounting:period:close, audit:ingest, audit:read, audit:verify, audit:export]
                 requestedSiteIds:
                   type: array
                   uniqueItems: true

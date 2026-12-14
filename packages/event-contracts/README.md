@@ -6,6 +6,7 @@ This directory holds versioned JSON Schema definitions for cross-service events.
 
 - `schemas/audit-event.v1.schema.json` — source-service critical-action event sent to the Audit service.
 - `schemas/stock-movement-recorded.v1.schema.json` — Stock Management movement fact consumed by Product Accounting.
+- `schemas/stock-position-snapshot.v1.schema.json` — opening/reconciliation snapshot required before ACC can safely apply the next ordered stock movement.
 - `schemas/invoice-posted.v1.schema.json` — finalized invoice lines consumed by Product Accounting.
 - `schemas/invoice-credit-note-issued.v1.schema.json` — finalized credit-note lines that reverse revenue from an original invoice.
 

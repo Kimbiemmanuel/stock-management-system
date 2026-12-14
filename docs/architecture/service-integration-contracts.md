@@ -4,7 +4,9 @@
 
 ## Product Accounting facts
 
-ACC consumes the versioned Stock Management and Invoicing events in `packages/event-contracts/docs/event-contracts/`. Stock movement facts are authoritative for quantity and approved movement cost. Posted invoice facts provide recognized sales after discount and excluding tax; credit notes reference the original invoice and reverse its revenue. ACC never reads source databases.
+ACC consumes the versioned Stock Management and Invoicing events in `packages/event-contracts/schemas/`. Stock movement facts are authoritative for quantity and approved movement cost. Posted invoice facts provide recognized sales after discount and excluding tax; credit notes reference the original invoice and reverse its revenue. ACC never reads source databases.
+
+Before applying movements, ACC requires a Stock Management opening/reconciliation snapshot at a known `aggregateVersion`. Movement versions are contiguous per site/product aggregate; gaps remain pending and make valuation incomplete until replay or a newer authoritative snapshot repairs the projection. This prevents a new ACC deployment from assuming an empty shop is the real opening balance.
 
 For a sale to be costed, INV must identify its site, product, invoice line, quantity and net revenue, and STK must identify the corresponding issue movement using the same invoice and line references. If no matching stock issue exists, or if facts arrive out of order, ACC reports that result as incomplete and does not invent cost. A reconciliation/replay interface and source sequence contract are required before production accounting close.
 
@@ -14,7 +16,7 @@ A credit note reverses the referenced invoice's net revenue. It does not by itse
 
 ## Head Office Dashboard measures
 
-HOD reads source-owned measures through `packages/api-contracts/docs/api-contracts/dashboard-metrics.v1.yaml`. Initial owners are:
+HOD reads source-owned measures through `packages/api-contracts/openapi/dashboard-metrics.v1.yaml`. Initial owners are:
 
 | Measures | Owner |
 | --- | --- |
@@ -28,13 +30,13 @@ Each source returns the measure definition/version, period, site, unit, optional
 
 ## IAM authorization
 
-The proposed decision API is `packages/api-contracts/docs/api-contracts/iam-authorization.v1.yaml`. The caller's bearer token is forwarded over TLS to IAM; a service credential authenticates HOD/AUD to IAM. IAM returns the principal, approved permission and effective site scope. Services fail closed on unavailable or malformed decisions. Proposed least-privilege permissions are `audit:ingest`, `audit:read`, `audit:verify`, and `audit:export`; IAM must adopt these names or publish its own mapping.
+The proposed decision API is `packages/api-contracts/openapi/iam-authorization.v1.yaml`. The caller's bearer token is forwarded over TLS to IAM; a service credential authenticates HOD/AUD to IAM. IAM returns the principal, approved permission and effective site scope. Services fail closed on unavailable or malformed decisions. Proposed least-privilege permissions are `audit:ingest`, `audit:read`, `audit:verify`, and `audit:export`; IAM must adopt these names or publish its own mapping.
 
 HOD requires a dashboard-read decision and effective site list. AUD ingestion derives the source service from authenticated publisher identity; human actor identity is recorded from the producer's trusted request context. A site-scoped auditor cannot see events with no site ID; those require an explicitly authorized global scope. IAM token format, service credentials, TLS/mTLS arrangement, claim mapping and permission names require IAM owner implementation and tests.
 
 ## AUD delivery, retention and integrity
 
-Audit events use the versioned event schema and a durable source-side outbox. RabbitMQ delivery is at least once with stable event IDs, publisher confirms, bounded retries and a dead-letter route. AUD deduplicates before acknowledging. The existing database append-only trigger and hash chain remain in place.
+Audit events use `packages/event-contracts/schemas/audit-event.v1.schema.json` and a durable source-side outbox. RabbitMQ delivery is at least once with stable event IDs, publisher confirms, bounded retries and a dead-letter route. AUD deduplicates before acknowledging. The existing database append-only trigger and hash chain remain in place.
 
 No deletion or retention job is enabled until the organization sets a numeric retention period, legal-hold behavior and archive/purge process. Recommended stronger integrity evidence is a signed periodic chain checkpoint written to independently controlled, write-once storage. The storage provider, signing-key ownership and checkpoint schedule remain operational decisions. The current single global chain serializes writes; its throughput must be load-tested before production scale is approved.
 

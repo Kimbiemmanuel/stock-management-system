@@ -13,18 +13,18 @@ describe('ACC service foundation', () => {
   });
 
   it('reports readiness when the calculation engine is available', async () => {
-    const response = await request(createApp(pino({ enabled: false }), { check: async () => {} })).get('/health/ready');
+    const response = await request(createApp(pino({ enabled: false }), { check: async () => ({ valuation: 'ok' }) })).get('/health/ready');
     expect(response.status).toBe(200);
     expect(response.body.checks.valuation).toBe('ok');
   });
 
   it('exposes service status at the root URL', async () => {
-    const response = await request(createApp(pino({ enabled: false }), { check: async () => {} })).get('/');
+    const response = await request(createApp(pino({ enabled: false }), { check: async () => ({ valuation: 'ok' }) })).get('/');
     expect(response.body).toEqual({ service: 'ACC', status: 'running' });
   });
 
   it('provides a clearly non-authoritative weighted-average preview', async () => {
-    const app = createApp(pino({ enabled: false }), { check: async () => {} }, new PreviewValuationUseCase());
+    const app = createApp(pino({ enabled: false }), { check: async () => ({ valuation: 'ok' }) }, new PreviewValuationUseCase());
     const response = await request(app).post('/valuation/preview').send({
       currentPosition: { quantity: '2', inventoryValue: '20' },
       movement: { kind: 'RECEIPT', quantity: '2', unitCost: '30' },
@@ -38,7 +38,7 @@ describe('ACC service foundation', () => {
   });
 
   it('rejects invalid preview input', async () => {
-    const app = createApp(pino({ enabled: false }), { check: async () => {} }, new PreviewValuationUseCase());
+    const app = createApp(pino({ enabled: false }), { check: async () => ({ valuation: 'ok' }) }, new PreviewValuationUseCase());
     const response = await request(app).post('/valuation/preview').send({
       currentPosition: { quantity: '2', inventoryValue: '20' },
       movement: { kind: 'RECEIPT', quantity: '1' },

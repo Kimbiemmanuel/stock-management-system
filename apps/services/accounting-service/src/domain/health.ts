@@ -1,1 +1,1 @@
-export type HealthReport = { status: 'ok'; checks: { valuation: 'ok' } };
+export type HealthReport = { status: 'ok'; checks: Record<string, string> };
