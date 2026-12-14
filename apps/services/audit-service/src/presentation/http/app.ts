@@ -48,6 +48,7 @@ export function createApp(
     if (error instanceof ZodError) return response.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Request validation failed' } });
     if (error instanceof Error && error.message === 'IAM integration is not configured') return response.status(503).json({ error: { code: 'IAM_UNAVAILABLE', message: 'Authorization integration is not configured' } });
     if (error instanceof Error && error.message === 'Audit access denied') return response.status(403).json({ error: { code: 'FORBIDDEN', message: 'The caller is not authorized for this audit operation' } });
+    if (error instanceof Error && error.message === 'Audit integrity verification requires global site scope') return response.status(403).json({ error: { code: 'GLOBAL_SCOPE_REQUIRED', message: 'Integrity verification requires an IAM-approved global scope' } });
     if (error instanceof Error && error.message === 'Authenticated source service is missing') return response.status(403).json({ error: { code: 'FORBIDDEN', message: 'An authenticated source service is required' } });
     if (error instanceof Error && error.name === 'DuplicateAuditEventError') return response.status(409).json({ error: { code: 'EVENT_ID_CONFLICT', message: 'Event ID was already used for different event data' } });
     response.status(503).json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'Service is unavailable' } });

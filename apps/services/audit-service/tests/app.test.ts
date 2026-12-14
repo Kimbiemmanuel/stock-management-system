@@ -67,6 +67,10 @@ describe('AUD service', () => {
     expect(list.status).toBe(200); expect(list.body.items[0].sourceService).toBe('STK'); expect(list.body.items[0].sequence).toBe('1');
     expect((await request(http).get('/audit-events/integrity')).body.status).toBe('valid');
   });
+  it('requires global scope to expose integrity status for the complete ledger', async () => {
+    const response = await request(harness(new MemoryRepository(), authorization({ siteScope: ['site-1'] })).http).get('/audit-events/integrity');
+    expect(response.status).toBe(403); expect(response.body.error.code).toBe('GLOBAL_SCOPE_REQUIRED');
+  });
   it('is idempotent for identical event delivery and rejects changed duplicate IDs', async () => {
     const repository = new MemoryRepository(); const service = new AuditService(repository); const input = event();
     expect((await service.ingest('STK', input)).duplicate).toBe(false);
@@ -76,19 +80,20 @@ describe('AUD service', () => {
   });
   it('validates filters and denies unauthorized callers', async () => {
     expect((await request(harness().http).get('/audit-events?limit=not-a-number')).status).toBe(400);
+    expect((await request(harness().http).get('/audit-events?from=2026-12-15T00:00:00Z&to=2026-12-14T00:00:00Z')).status).toBe(400);
     expect((await request(harness(new MemoryRepository(), authorization(null)).http).get('/audit-events')).status).toBe(403);
   });
   it('exports an authorized JSON audit set and records the export action', async () => {
     const repository = new MemoryRepository(); await repository.append('STK', event());
     const caller = authorization({ principalId: 'auditor-1', siteScope: ['site-1'] });
     const response = await request(harness(repository, caller).http).get('/audit-events/export?format=json');
-    expect(response.status).toBe(200); expect(response.body.items).toHaveLength(1);
+    expect(response.status, response.text).toBe(200); expect(response.body.items).toHaveLength(1);
     expect(repository.records.some((record) => record.action === 'AUDIT_EXPORT' && record.actorId === 'auditor-1')).toBe(true);
   });
   it('neutralizes spreadsheet formula cells in CSV exports', async () => {
     const repository = new MemoryRepository(); await repository.append('STK', event({ actorId: '=HYPERLINK("https://bad")' }));
     const response = await request(harness(repository, authorization({ principalId: 'auditor-1', siteScope: ['site-1'] })).http).get('/audit-events/export?format=csv');
-    expect(response.status).toBe(200); expect(response.text).toContain("'=HYPERLINK");
+    expect(response.status, response.text).toBe(200); expect(response.text).toContain("'=HYPERLINK");
   });
   it('restricts reads to the caller site scope and hides site-less events', async () => {
     const repository = new MemoryRepository();

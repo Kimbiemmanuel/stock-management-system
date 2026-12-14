@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { AuditService } from '../../application/audit-service.js';
 import type { AuthorizationPort, AuditOperation } from '../../application/authorization.js';
 
-const querySchema = z.object({
+const queryFields = z.object({
   afterSequence: z.string().regex(/^\d+$/).optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
@@ -16,6 +16,7 @@ const querySchema = z.object({
   sourceService: z.string().min(1).max(64).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
+const querySchema = queryFields.refine((query) => !query.from || !query.to || query.from <= query.to, { message: 'from must be before or equal to to', path: ['from'] });
 
 async function authorize(request: Request, auth: AuthorizationPort, operation: AuditOperation) {
   const caller = await auth.authorize(request, operation);
@@ -55,7 +56,8 @@ export function auditRoutes(service: AuditService, authorization: AuthorizationP
 
   router.get('/integrity', async (request, response, next) => {
     try {
-      await authorize(request, authorization, 'audit:verify');
+      const caller = await authorize(request, authorization, 'audit:verify');
+      if (caller.siteScope !== 'all') throw new Error('Audit integrity verification requires global site scope');
       response.status(200).json(await service.verifyIntegrity());
     } catch (error) { next(error); }
   });
@@ -63,7 +65,9 @@ export function auditRoutes(service: AuditService, authorization: AuthorizationP
   router.get('/export', async (request, response, next) => {
     try {
       const caller = await authorize(request, authorization, 'audit:export');
-      const parsed = querySchema.omit({ limit: true }).extend({ format: z.enum(['json', 'csv']).default('json') }).parse(request.query);
+      const parsed = queryFields.omit({ limit: true }).extend({ format: z.enum(['json', 'csv']).default('json') })
+        .refine((query) => !query.from || !query.to || query.from <= query.to, { message: 'from must be before or equal to to', path: ['from'] })
+        .parse(request.query);
       const result = await service.export({
         ...(parsed.afterSequence ? { afterSequence: BigInt(parsed.afterSequence) } : {}),
         ...(parsed.from ? { from: new Date(parsed.from) } : {}),
@@ -74,6 +78,7 @@ export function auditRoutes(service: AuditService, authorization: AuthorizationP
         limit: 200,
       }, caller.siteScope);
       const exportId = randomUUID();
+      response.setHeader('x-audit-export-id', exportId);
       if (caller.principalId) await service.ingest('AUD', {
         schemaVersion: '1.0.0', eventId: `audit-export-${exportId}`, actorId: caller.principalId,
         action: 'AUDIT_EXPORT', recordType: 'audit-export', recordId: exportId,
