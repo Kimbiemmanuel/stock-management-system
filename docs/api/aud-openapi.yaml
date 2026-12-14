@@ -1,0 +1,133 @@
+openapi: 3.1.0
+info:
+  title: Audit Service API (proposal)
+  version: 0.1.0
+  description: >-
+    Proposed AUD HTTP API. IAM claims and the production event transport are
+    pending agreement; this document is not a cross-service contract approval.
+servers:
+  - url: http://localhost:3040
+paths:
+  /:
+    get:
+      summary: Service status
+      responses:
+        '200':
+          description: Service process is responding
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Process is alive
+  /health/ready:
+    get:
+      summary: Database readiness probe
+      responses:
+        '200':
+          description: Database check succeeded
+        '503':
+          description: Database is unavailable
+  /audit-events:
+    post:
+      summary: Append a business audit event
+      description: >-
+        Source identity comes from the configured IAM adapter. Replaying an
+        identical eventId is idempotent; a different payload with that ID conflicts.
+      security:
+        - PendingIam: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditEventInput'
+            example:
+              eventId: stock-evt-01954
+              actorId: user-104
+              action: STOCK_RECEIVED
+              recordType: stock-movement
+              recordId: movement-775
+              siteId: site-12
+              occurredAt: '2026-12-14T09:10:00.000Z'
+              outcome: SUCCESS
+      responses:
+        '201':
+          description: New event appended
+        '200':
+          description: Identical event already exists
+        '400':
+          description: Invalid event envelope
+        '403':
+          description: Caller is not authorized
+        '409':
+          description: Event ID was reused with different data
+        '503':
+          description: IAM or persistence dependency unavailable
+    get:
+      summary: Search audit events
+      security:
+        - PendingIam: []
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: actorId, in: query, schema: { type: string } }
+        - { name: action, in: query, schema: { type: string } }
+        - { name: recordType, in: query, schema: { type: string } }
+        - { name: recordId, in: query, schema: { type: string } }
+        - { name: siteId, in: query, schema: { type: string } }
+        - { name: sourceService, in: query, schema: { type: string } }
+        - { name: afterSequence, in: query, schema: { type: string, pattern: '^[0-9]+$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Chronological events within the caller's authorized site scope
+        '400':
+          description: Invalid search criteria
+        '403':
+          description: Caller is not authorized
+        '503':
+          description: IAM or persistence dependency unavailable
+  /audit-events/integrity:
+    get:
+      summary: Verify the full audit hash chain
+      security:
+        - PendingIam: []
+      responses:
+        '200':
+          description: Integrity result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, checkedEntries, lastSequence]
+                properties:
+                  status: { type: string, enum: [valid, invalid] }
+                  checkedEntries: { type: integer }
+                  lastSequence: { type: string }
+                  firstBrokenSequence: { type: string }
+        '403':
+          description: Caller is not authorized
+        '503':
+          description: IAM or persistence dependency unavailable
+components:
+  securitySchemes:
+    PendingIam:
+      type: http
+      scheme: bearer
+      bearerFormat: pending-IAM-token-format
+      description: Placeholder only; replace with the approved IAM contract.
+  schemas:
+    AuditEventInput:
+      type: object
+      additionalProperties: false
+      required: [eventId, actorId, action, recordType, recordId, occurredAt, outcome]
+      properties:
+        eventId: { type: string, minLength: 1, maxLength: 128 }
+        actorId: { type: string, minLength: 1, maxLength: 128 }
+        action: { type: string, minLength: 1, maxLength: 128 }
+        recordType: { type: string, minLength: 1, maxLength: 128 }
+        recordId: { type: string, minLength: 1, maxLength: 128 }
+        siteId: { type: string, minLength: 1, maxLength: 64, description: Proposed field; source contract pending. }
+        occurredAt: { type: string, format: date-time }
+        outcome: { type: string, minLength: 1, maxLength: 32 }
