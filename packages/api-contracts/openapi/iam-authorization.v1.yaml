@@ -9,6 +9,15 @@ info:
 servers:
   - url: https://iam.internal
 paths:
+  /health/ready:
+    get:
+      operationId: checkIamReadiness
+      summary: Check IAM readiness for internal dependents
+      security:
+        - ServiceCredential: []
+      responses:
+        '200': { description: IAM is ready to authorize requests }
+        '503': { description: IAM cannot currently authorize requests }
   /v1/authorization/decisions:
     post:
       operationId: authorizeOperation

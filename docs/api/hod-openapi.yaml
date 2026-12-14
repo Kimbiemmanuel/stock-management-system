@@ -1,0 +1,59 @@
+openapi: 3.1.0
+info:
+  title: Head Office Dashboard API (proposal)
+  version: 0.1.0
+  description: >-
+    Proposed read-only HOD API. IAM and STK/INV/SIT/CMD source contracts remain pending.
+servers:
+  - url: http://localhost:3060
+paths:
+  /:
+    get:
+      summary: Service status
+      responses:
+        '200': { description: Process is responding }
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        '200': { description: Process is alive }
+  /health/ready:
+    get:
+      summary: Readiness probe
+      responses:
+        '200': { description: IAM and source checks succeeded }
+        '503': { description: IAM or source integrations are unavailable }
+  /dashboard:
+    get:
+      summary: Read a consolidated dashboard for authorized sites
+      security:
+        - PendingIam: []
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: siteIds, in: query, schema: { type: string, description: Comma-separated site IDs; inaccessible sites are excluded. } }
+      responses:
+        '200':
+          description: Dashboard, source freshness, and completeness indicators
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [period, generatedAt, siteIds, completeness, sources, metrics]
+                properties:
+                  period: { type: object }
+                  generatedAt: { type: string, format: date-time }
+                  siteIds: { type: array, items: { type: string } }
+                  completeness: { type: string, enum: [COMPLETE, INCOMPLETE] }
+                  sources: { type: array, items: { type: object } }
+                  metrics: { type: array, items: { type: object } }
+        '400': { description: Invalid period or site filters }
+        '403': { description: No requested sites are within the caller's authorized scope }
+        '503': { description: IAM or one or more source services are unavailable }
+components:
+  securitySchemes:
+    PendingIam:
+      type: http
+      scheme: bearer
+      bearerFormat: pending-IAM-token-format
+      description: Placeholder only; replace with the approved IAM contract.

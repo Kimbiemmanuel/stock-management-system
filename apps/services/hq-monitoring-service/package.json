@@ -1,0 +1,28 @@
+{
+  "name": "@stock-management/hq-monitoring-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Head Office Dashboard service",
+  "scripts": {
+    "dev": "node --env-file=.env --import tsx --watch src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "start": "node --env-file=.env dist/main.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.19.0",
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.1.4",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}
