@@ -1,0 +1,61 @@
+openapi: 3.1.0
+info:
+  title: Product Accounting Read API
+  version: 1.0.0
+  description: >-
+    Proposed authenticated read endpoints. Results retain source currency,
+    completeness, as-of time and calculation-policy version. No currency is
+    converted by ACC.
+servers:
+  - url: https://accounting.internal
+paths:
+  /v1/sites/{siteId}/products/{productId}/valuation:
+    get:
+      operationId: getProductValuation
+      security: [{ CallerBearer: [] }]
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { type: string } }
+        - { name: productId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Current valuation or explicit incomplete state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [siteId, productId, currency, quantity, inventoryValue, averageUnitCost, completeness, asOf, policyVersion]
+                properties:
+                  siteId: { type: string }
+                  productId: { type: string }
+                  currency: { type: string, pattern: '^[A-Z]{3}$' }
+                  quantity: { type: string }
+                  inventoryValue: { type: string }
+                  averageUnitCost: { type: [string, 'null'] }
+                  completeness: { type: string, enum: [COMPLETE, INCOMPLETE] }
+                  incompleteReasons: { type: array, items: { type: string } }
+                  asOf: { type: string, format: date-time }
+                  policyVersion: { type: string }
+        '401': { description: Caller is unauthenticated }
+        '403': { description: Caller cannot access the site }
+        '503': { description: Required stock facts are unavailable }
+  /v1/margins/products/{productId}:
+    get:
+      operationId: getProductMargin
+      description: Margin is unavailable/incomplete when invoice and corresponding stock issue facts cannot be reconciled.
+      security: [{ CallerBearer: [] }]
+      parameters:
+        - { name: productId, in: path, required: true, schema: { type: string } }
+        - { name: siteId, in: query, required: true, schema: { type: string } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        '200': { description: Recognized net revenue excluding tax, weighted-average cost, gross margin and completeness }
+        '401': { description: Caller is unauthenticated }
+        '403': { description: Caller cannot access the site }
+        '503': { description: Required invoice or stock movement facts are unavailable }
+components:
+  securitySchemes:
+    CallerBearer:
+      type: http
+      scheme: bearer
+      description: Token validated by the approved IAM integration.
