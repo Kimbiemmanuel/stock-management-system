@@ -1,0 +1,58 @@
+openapi: 3.1.0
+info:
+  title: CMD Internal Requisitions API
+  version: 0.1.0
+  description: Local development contract. IAM and Stock Management integrations are pending team agreement.
+servers:
+  - url: http://localhost:3020
+security:
+  - bearerAuth: []
+paths:
+  /health/live:
+    get:
+      security: []
+      responses: { '200': { description: Process is alive } }
+  /health/ready:
+    get:
+      security: []
+      responses: { '200': { description: Database is ready }, '503': { description: Dependency unavailable } }
+  /internal-requests:
+    post:
+      summary: Create a department stock requisition
+      parameters: [{ in: header, name: Idempotency-Key, required: true, schema: { type: string, minLength: 8, maxLength: 128 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [departmentId, items]
+              properties:
+                departmentId: { type: string }
+                items: { type: array, minItems: 1, items: { type: object, required: [productId, quantity], properties: { productId: { type: string }, quantity: { type: number, exclusiveMinimum: 0 } } } }
+      responses: { '201': { description: Pending approval }, '400': { description: Invalid request } }
+  /internal-requests/{id}:
+    get:
+      summary: Retrieve requisition status and history
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Requisition details }, '404': { description: Not found } }
+  /internal-requests/{id}/decision:
+    post:
+      summary: Approve or reject a requisition; rejection requires a reason in note
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [approve], properties: { approve: { type: boolean }, note: { type: string, maxLength: 500 } } } } } }
+      responses: { '200': { description: Decision saved }, '403': { description: Not authorized } }
+  /internal-requests/{id}/commitment:
+    post:
+      summary: Record storekeeper commitment
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { note: { type: string, maxLength: 500 } } } } } }
+      responses: { '200': { description: Commitment saved } }
+  /internal-requests/{id}/execute:
+    post:
+      summary: Request issue through Stock Management after commitment
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: Idempotency-Key, required: true, schema: { type: string } }]
+      responses: { '200': { description: Fulfilled after stock confirmation }, '503': { description: Stock Management unavailable } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, description: Local demo role tokens only until IAM is integrated. }
