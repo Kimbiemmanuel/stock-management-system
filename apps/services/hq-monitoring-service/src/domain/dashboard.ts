@@ -1,6 +1,6 @@
 export const REQUIRED_SOURCES = ['STK', 'INV', 'SIT', 'CMD'] as const;
 export type SourceName = typeof REQUIRED_SOURCES[number];
-export type SourceFreshness = 'CURRENT' | 'STALE' | 'UNAVAILABLE';
+export type SourceFreshness = 'CURRENT' | 'STALE' | 'PARTIAL' | 'UNAVAILABLE';
 export type Aggregation = 'SUM' | 'NONE';
 
 export type DashboardPeriod = { from: Date; to: Date };
@@ -37,7 +37,7 @@ export type MetricComparison = {
   sites: Array<{ siteId: string; value: string | null }>;
   total: string | null;
   comparable: boolean;
-  reason?: 'SOURCE_UNAVAILABLE' | 'STALE_SOURCE' | 'MISSING_SITE_VALUE' | 'INCONSISTENT_DEFINITION' | 'INVALID_SOURCE_VALUE' | 'NON_ADDITIVE';
+  reason?: 'SOURCE_UNAVAILABLE' | 'STALE_SOURCE' | 'PARTIAL_SOURCE' | 'MISSING_SITE_VALUE' | 'INCONSISTENT_DEFINITION' | 'INVALID_SOURCE_VALUE' | 'NON_ADDITIVE';
 };
 
 export function sumDecimalStrings(values: string[]): string | null {
@@ -99,12 +99,14 @@ export function buildDashboard(input: DashboardInput) {
     const sourceSnapshot = bySource.get(source);
     const unavailable = sourceSnapshot === undefined || sourceSnapshot.status === 'UNAVAILABLE';
     const stale = rows.some(({ freshness }) => freshness === 'STALE') || sourceSnapshot?.status === 'STALE';
-    const isComparable = !missingSite && !inconsistent && !stale && !unavailable;
+    const partial = sourceSnapshot?.status === 'PARTIAL';
+    const isComparable = !missingSite && !inconsistent && !stale && !unavailable && !partial;
     const total = isComparable && first.aggregation === 'SUM'
       ? sumDecimalStrings(siteValues.map((site) => site.value!))
       : null;
     const reason = unavailable ? 'SOURCE_UNAVAILABLE'
       : stale ? 'STALE_SOURCE'
+      : partial ? 'PARTIAL_SOURCE'
       : inconsistent ? 'INCONSISTENT_DEFINITION'
       : missingSite ? 'MISSING_SITE_VALUE'
       : first.aggregation === 'NONE' ? 'NON_ADDITIVE'

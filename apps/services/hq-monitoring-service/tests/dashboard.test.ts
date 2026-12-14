@@ -38,6 +38,16 @@ describe('HOD dashboard aggregation', () => {
     expect(result.completeness).toBe('INCOMPLETE');
   });
 
+  it('keeps partial source values visible but suppresses totals and marks dashboard incomplete', () => {
+    const snapshots = sources();
+    snapshots.find((snapshot) => snapshot.source === 'STK')!.status = 'PARTIAL';
+    const result = buildDashboard({ siteIds: ['site-1', 'site-2'], period, snapshots, generatedAt: new Date() });
+    const stockMetric = result.metrics.find((metric) => metric.code === 'stock_units');
+    expect(stockMetric?.total).toBeNull();
+    expect(stockMetric?.reason).toBe('PARTIAL_SOURCE');
+    expect(result.completeness).toBe('INCOMPLETE');
+  });
+
   it('does not compare or total a measure missing from an authorized site', () => {
     const snapshots = sources();
     snapshots.find((snapshot) => snapshot.source === 'STK')!.metrics.pop();

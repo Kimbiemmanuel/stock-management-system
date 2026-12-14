@@ -26,6 +26,7 @@ export function dashboardRoutes(useCase: GetDashboardUseCase, authorization: Das
         allowedSiteIds: caller.siteIds,
         requestedSiteIds: query.siteIds,
         period: { from: query.from, to: query.to },
+        sourceToken: caller.sourceToken,
       });
       response.status(200).json(dashboard);
     } catch (error) { next(error); }

@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 
-export type AuthorizedDashboardCaller = { siteIds: readonly string[] };
+export type AuthorizedDashboardCaller = { siteIds: readonly string[]; sourceToken?: string };
 
 export interface DashboardAuthorizationPort {
   authorize(request: Request): Promise<AuthorizedDashboardCaller | null>;

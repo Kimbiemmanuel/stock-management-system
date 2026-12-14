@@ -1,7 +1,7 @@
 import type { DashboardPeriod, SourceSnapshot } from '../domain/dashboard.js';
 
 export interface DashboardSourcePort {
-  load(siteIds: string[], period: DashboardPeriod): Promise<SourceSnapshot[]>;
+  load(siteIds: string[], period: DashboardPeriod, sourceToken?: string): Promise<SourceSnapshot[]>;
   check(): Promise<void>;
 }
 
