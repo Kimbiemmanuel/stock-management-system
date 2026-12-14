@@ -1,0 +1,71 @@
+openapi: 3.1.0
+info:
+  title: IAM Authorization Decision API
+  version: 1.0.0
+  description: >-
+    Proposed internal service API. The caller's user/service bearer token is
+    forwarded over TLS; the calling microservice authenticates with its own
+    workload credential. IAM is the sole authority for identity and site scope.
+servers:
+  - url: https://iam.internal
+paths:
+  /v1/authorization/decisions:
+    post:
+      operationId: authorizeOperation
+      summary: Authorize an operation and return its effective site scope
+      security:
+        - CallerBearer: []
+          ServiceCredential: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operation]
+              properties:
+                operation:
+                  type: string
+                  enum: [dashboard:read, accounting:valuation:read, accounting:reports:read, accounting:period:close, audit:ingest, audit:read, audit:verify, audit:export]
+                requestedSiteIds:
+                  type: array
+                  uniqueItems: true
+                  maxItems: 100
+                  items: { type: string, minLength: 1, maxLength: 64 }
+            example:
+              operation: dashboard:read
+              requestedSiteIds: [site-1, site-2]
+      responses:
+        '200':
+          description: Authorization decision. A DENY is a valid policy result.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [decision, principalId, siteIds, policyVersion, expiresAt]
+                properties:
+                  decision: { type: string, enum: [PERMIT, DENY] }
+                  principalId: { type: string }
+                  siteIds:
+                    type: array
+                    uniqueItems: true
+                    items: { type: string }
+                  policyVersion: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        '401': { description: Caller or service credential is invalid }
+        '403': { description: Caller lacks the requested operation }
+        '429': { description: IAM rate limit; retry according to Retry-After }
+        '5XX': { description: IAM unavailable; the caller must fail closed }
+components:
+  securitySchemes:
+    CallerBearer:
+      type: http
+      scheme: bearer
+      description: Original end-user or source-service token, forwarded only over TLS.
+    ServiceCredential:
+      type: apiKey
+      in: header
+      name: X-Service-Credential
+      description: Placeholder for the IAM-approved workload authentication mechanism; replace before deployment.

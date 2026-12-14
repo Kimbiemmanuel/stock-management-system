@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stock-management.local/contracts/stock-position-snapshot.v1.schema.json",
+  "title": "StockPositionSnapshotV1",
+  "description": "Authoritative opening or reconciliation position and approved carrying value from Stock Management for one site/product/currency aggregate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "eventId", "snapshotId", "aggregateVersion", "asOf", "siteId", "productId", "quantity", "inventoryValue", "currency"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "snapshotId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "aggregateVersion": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+    "asOf": { "type": "string", "format": "date-time" },
+    "siteId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "quantity": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+    "inventoryValue": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+  }
+}

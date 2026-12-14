@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stock-management.local/contracts/stock-movement-recorded.v1.schema.json",
+  "title": "StockMovementRecordedV1",
+  "description": "Authoritative Stock Management fact. The event publisher identity supplies sourceService.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "eventId", "movementId", "aggregateVersion", "occurredAt", "movementType", "siteId", "productId", "quantity", "currency"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "movementId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "aggregateVersion": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "movementType": { "type": "string", "enum": ["RECEIPT", "ISSUE", "TRANSFER_IN", "TRANSFER_OUT", "ADJUSTMENT_IN", "ADJUSTMENT_OUT"] },
+    "siteId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "quantity": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+    "unitCost": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "businessReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "enum": ["INVOICE", "TRANSFER", "INTERNAL_ORDER", "ADJUSTMENT"] },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lineId": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "movementType": { "enum": ["RECEIPT", "TRANSFER_IN", "ADJUSTMENT_IN"] } }, "required": ["movementType"] },
+      "then": { "required": ["unitCost"] }
+    },
+    {
+      "if": { "properties": { "movementType": { "enum": ["TRANSFER_OUT", "TRANSFER_IN"] } }, "required": ["movementType"] },
+      "then": { "properties": { "businessReference": { "properties": { "type": { "const": "TRANSFER" } } } }, "required": ["businessReference"] }
+    }
+  ]
+}
