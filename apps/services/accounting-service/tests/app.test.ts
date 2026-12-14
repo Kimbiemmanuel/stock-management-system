@@ -5,17 +5,17 @@ import { createApp } from '../src/presentation/http/app.js';
 import { PreviewValuationUseCase } from '../src/application/preview-valuation.js';
 
 describe('ACC service foundation', () => {
-  it('reports liveness without checking the database', async () => {
-    const check = vi.fn(async () => { throw new Error('database unavailable'); });
+  it('reports liveness without checking readiness dependencies', async () => {
+    const check = vi.fn(async () => { throw new Error('dependency unavailable'); });
     const response = await request(createApp(pino({ enabled: false }), { check })).get('/health/live');
     expect(response.status).toBe(200);
     expect(check).not.toHaveBeenCalled();
   });
 
-  it('reports readiness after a successful database check', async () => {
+  it('reports readiness when the calculation engine is available', async () => {
     const response = await request(createApp(pino({ enabled: false }), { check: async () => {} })).get('/health/ready');
     expect(response.status).toBe(200);
-    expect(response.body.checks.database).toBe('ok');
+    expect(response.body.checks.valuation).toBe('ok');
   });
 
   it('exposes service status at the root URL', async () => {

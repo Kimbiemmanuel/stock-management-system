@@ -20,10 +20,10 @@ paths:
         '200': { description: Process is alive }
   /health/ready:
     get:
-      summary: Database readiness probe
+      summary: Calculation readiness probe
       responses:
-        '200': { description: Database check succeeded }
-        '503': { description: Database is unavailable }
+        '200': { description: Weighted-average calculation core is available }
+        '503': { description: Calculation component is unavailable }
   /valuation/preview:
     post:
       summary: Preview weighted-average calculation

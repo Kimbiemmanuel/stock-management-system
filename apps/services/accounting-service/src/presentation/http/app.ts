@@ -6,9 +6,9 @@ import type { HealthReport } from '../../domain/health.js';
 import { PreviewValuationUseCase } from '../../application/preview-valuation.js';
 import { valuationRoutes } from './valuation-routes.js';
 
-export interface DatabaseHealthCheck { check(): Promise<void> }
+export interface ReadinessCheck { check(): Promise<void> }
 
-export function createApp(logger: Logger, database: DatabaseHealthCheck, preview?: PreviewValuationUseCase) {
+export function createApp(logger: Logger, readiness: ReadinessCheck, preview?: PreviewValuationUseCase) {
   const app = express();
   app.disable('x-powered-by');
   const pinoHttp = pinoHttpImport as unknown as (options: { logger: Logger }) => express.RequestHandler;
@@ -17,8 +17,8 @@ export function createApp(logger: Logger, database: DatabaseHealthCheck, preview
   app.get('/health/live', (_request, response) => response.status(200).json({ status: 'ok' }));
   app.get('/health/ready', async (_request, response, next) => {
     try {
-      await database.check();
-      const report: HealthReport = { status: 'ok', checks: { database: 'ok' } };
+      await readiness.check();
+      const report: HealthReport = { status: 'ok', checks: { valuation: 'ok' } };
       response.status(200).json(report);
     } catch (error) { next(error); }
   });

@@ -6,13 +6,11 @@
   "description": "Product Accounting service",
   "scripts": {
     "dev": "node --env-file=.env --import tsx --watch src/main.ts",
-    "build": "prisma generate && tsc -p tsconfig.json",
-    "db:validate": "prisma validate",
+    "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "start": "node --env-file=.env dist/main.js"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.0",
     "express": "^5.1.0",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
@@ -22,10 +20,9 @@
     "@types/express": "^5.0.3",
     "@types/node": "^22.19.0",
     "@types/supertest": "^6.0.3",
-    "prisma": "^6.19.0",
     "supertest": "^7.1.4",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   }
 }
