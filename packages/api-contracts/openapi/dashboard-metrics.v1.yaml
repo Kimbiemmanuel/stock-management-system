@@ -1,0 +1,81 @@
+openapi: 3.1.0
+info:
+  title: Source-Owned Dashboard Metrics API
+  version: 1.0.0
+  description: >-
+    Proposed read-only API implemented independently by each metric-owning
+    service (STK, INV, SIT, CMD and ACC when valuation is requested). HOD does
+    not query service databases or redefine returned metrics.
+servers:
+  - url: https://service.internal
+paths:
+  /v1/dashboard/metrics:
+    get:
+      operationId: getDashboardMetrics
+      summary: Return source-owned measures for requested authorized sites and period
+      security:
+        - CallerBearer: []
+          ServiceCredential: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: siteIds
+          in: query
+          required: true
+          description: Repeated query parameter, one per site. The source must enforce its own authorization too.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 100
+            items: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: Measures plus source time/freshness metadata; unavailable sites must be explicit, never implied to be zero.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [asOf, status, metrics]
+                properties:
+                  asOf: { type: string, format: date-time }
+                  status: { type: string, enum: [CURRENT, STALE, PARTIAL] }
+                  metrics:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [siteId, code, definitionVersion, label, value, unit, aggregation]
+                      properties:
+                        siteId: { type: string }
+                        code: { type: string }
+                        definitionVersion: { type: string }
+                        label: { type: string }
+                        value: { type: string, pattern: '^-?[0-9]+(\\.[0-9]+)?$' }
+                        unit: { type: string }
+                        currency: { type: string, pattern: '^[A-Z]{3}$' }
+                        aggregation: { type: string, enum: [SUM, NONE] }
+        '400': { description: Invalid period or site IDs }
+        '401': { description: Invalid caller or service credential }
+        '403': { description: Requested site is not authorized }
+        '429': { description: Rate limited; honor Retry-After }
+        '5XX': { description: Source unavailable; HOD labels the source missing }
+components:
+  securitySchemes:
+    CallerBearer:
+      type: http
+      scheme: bearer
+      description: Caller identity token forwarded to the source for its own access checks.
+    ServiceCredential:
+      type: apiKey
+      in: header
+      name: X-Service-Credential
+      description: Placeholder for the service-to-service authentication approved by IAM.
