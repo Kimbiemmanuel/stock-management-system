@@ -1,0 +1,17 @@
+{
+  "name": "@stock-management/cmd-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=.env --import tsx --watch src/main.ts",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "db:validate": "prisma validate",
+    "db:deploy": "prisma migrate deploy",
+    "test:integration": "node tests/integration/database-smoke.mjs",
+    "test": "vitest run --exclude tests/integration/**",
+    "start": "node --env-file=.env dist/main.js"
+  },
+  "dependencies": { "@prisma/client": "^6.19.0", "express": "^5.1.0", "pino": "^9.6.0", "pino-http": "^10.4.0", "zod": "^4.1.12" },
+  "devDependencies": { "@types/express": "^5.0.3", "@types/node": "^22.19.0", "@types/supertest": "^6.0.3", "prisma": "^6.19.0", "supertest": "^7.1.4", "tsx": "^4.20.6", "typescript": "^5.9.3", "vitest": "^3.2.4" }
+}

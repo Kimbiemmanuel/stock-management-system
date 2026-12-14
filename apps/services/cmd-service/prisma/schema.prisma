@@ -1,0 +1,59 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+enum RequestStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  COMMITTED
+  FULFILLED
+}
+model InternalRequest {
+  id String @id @default(uuid()) @db.Uuid
+  idempotencyKey String @unique @db.VarChar(128)
+  requesterId String @db.VarChar(128)
+  departmentId String @db.VarChar(128)
+  status RequestStatus @default(PENDING_APPROVAL)
+  decisionActorId String? @db.VarChar(128)
+  decisionNote String? @db.VarChar(500)
+  stockOperationId String? @unique @db.VarChar(128)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  items RequestItem[]
+  history RequestHistory[]
+  @@index([departmentId, status])
+}
+model RequestItem {
+  id String @id @default(uuid()) @db.Uuid
+  requestId String @db.Uuid
+  productId String @db.VarChar(128)
+  requestedQty Decimal @db.Decimal(12, 3)
+  issuedQty Decimal? @db.Decimal(12, 3)
+  request InternalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  @@index([requestId])
+}
+model RequestHistory {
+  id String @id @default(uuid()) @db.Uuid
+  requestId String @db.Uuid
+  fromStatus RequestStatus?
+  toStatus RequestStatus
+  actorId String @db.VarChar(128)
+  note String? @db.VarChar(500)
+  occurredAt DateTime @default(now())
+  request InternalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  @@index([requestId, occurredAt])
+}
+model OutboxEvent {
+  id String @id @default(uuid()) @db.Uuid
+  eventType String @db.VarChar(128)
+  aggregateId String @db.Uuid
+  payload Json
+  occurredAt DateTime @default(now())
+  publishedAt DateTime?
+  attempts Int @default(0)
+  @@index([occurredAt])
+}

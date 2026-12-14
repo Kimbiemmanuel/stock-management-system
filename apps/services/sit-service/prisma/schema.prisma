@@ -1,0 +1,113 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum LocationType {
+  SITE
+  SHOP
+  WAREHOUSE
+  STORAGE_ZONE
+}
+
+enum TransferStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  IN_TRANSIT
+  REVIEW
+  RECEIVED
+}
+
+enum TransferItemKind {
+  SERIALIZED_ITEM
+  BULK_PRODUCT
+}
+
+model Location {
+  id        String       @id @default(uuid()) @db.Uuid
+  name      String       @db.VarChar(160)
+  type      LocationType
+  parentId  String?      @db.Uuid
+  scopeId   String       @db.VarChar(36)
+  normalizedName String  @db.VarChar(160)
+  parent    Location?    @relation("LocationHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Location[]   @relation("LocationHierarchy")
+  outgoingTransfers Transfer[] @relation("TransferSource")
+  incomingTransfers Transfer[] @relation("TransferDestination")
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([parentId, type])
+  @@unique([scopeId, type, normalizedName])
+}
+
+model Transfer {
+  id                  String          @id @default(uuid()) @db.Uuid
+  idempotencyKey      String          @unique @db.VarChar(128)
+  requesterId         String          @db.VarChar(128)
+  sourceLocationId    String          @db.Uuid
+  destinationLocationId String        @db.Uuid
+  status              TransferStatus  @default(PENDING_APPROVAL)
+  decisionActorId     String?         @db.VarChar(128)
+  decisionNote        String?         @db.VarChar(500)
+  dispatchOperationId String?         @unique @db.VarChar(128)
+  receiptOperationId  String?         @unique @db.VarChar(128)
+  dispatchedAt        DateTime?
+  receivedAt          DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  source              Location        @relation("TransferSource", fields: [sourceLocationId], references: [id], onDelete: Restrict)
+  destination         Location        @relation("TransferDestination", fields: [destinationLocationId], references: [id], onDelete: Restrict)
+  items               TransferItem[]
+  history             TransferHistory[]
+
+  @@index([sourceLocationId, status])
+  @@index([destinationLocationId, status])
+}
+
+model TransferItem {
+  id             String           @id @default(uuid()) @db.Uuid
+  transferId     String           @db.Uuid
+  kind           TransferItemKind
+  stockItemId    String?          @db.VarChar(128)
+  productId      String?          @db.VarChar(128)
+  requestedQty   Decimal?         @db.Decimal(12, 3)
+  dispatchedQty  Decimal?         @db.Decimal(12, 3)
+  receivedQty    Decimal?         @db.Decimal(12, 3)
+  transfer       Transfer         @relation(fields: [transferId], references: [id], onDelete: Cascade)
+
+  @@index([transferId])
+}
+
+model TransferHistory {
+  id          String         @id @default(uuid()) @db.Uuid
+  transferId  String         @db.Uuid
+  fromStatus  TransferStatus?
+  toStatus    TransferStatus
+  actorId     String         @db.VarChar(128)
+  note        String?        @db.VarChar(500)
+  occurredAt  DateTime       @default(now())
+  transfer    Transfer      @relation(fields: [transferId], references: [id], onDelete: Cascade)
+
+  @@index([transferId, occurredAt])
+}
+
+model OutboxEvent {
+  id            String   @id @default(uuid()) @db.Uuid
+  aggregateType String   @db.VarChar(80)
+  aggregateId   String   @db.Uuid
+  eventType     String   @db.VarChar(128)
+  schemaVersion Int      @default(1)
+  payload       Json
+  occurredAt    DateTime @default(now())
+  publishedAt   DateTime?
+  attempts      Int      @default(0)
+
+  @@index([occurredAt])
+}

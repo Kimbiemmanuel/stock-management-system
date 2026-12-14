@@ -1,0 +1,112 @@
+openapi: 3.1.0
+info:
+  title: SIT Sites and Transfers API
+  version: 0.1.0
+  description: Local development contract. IAM and Stock Management integrations are pending team agreement.
+servers:
+  - url: http://localhost:3010
+security:
+  - bearerAuth: []
+paths:
+  /health/live:
+    get:
+      security: []
+      responses: { '200': { description: Process is alive } }
+  /health/ready:
+    get:
+      security: []
+      responses: { '200': { description: Database is ready }, '503': { description: Dependency unavailable } }
+  /locations:
+    post:
+      summary: Register a location
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type]
+              properties:
+                name: { type: string, maxLength: 160 }
+                type: { type: string, enum: [SITE, SHOP, WAREHOUSE, STORAGE_ZONE] }
+                parentId: { type: [string, 'null'], format: uuid }
+      responses: { '201': { description: Created }, '409': { description: Duplicate location } }
+    get:
+      summary: List locations
+      responses: { '200': { description: Location list } }
+  /locations/{id}:
+    get:
+      summary: Retrieve a location
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Location }, '404': { description: Not found } }
+    patch:
+      summary: Update a location
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, minProperties: 1, properties: { name: { type: string }, type: { type: string, enum: [SITE, SHOP, WAREHOUSE, STORAGE_ZONE] }, parentId: { type: [string, 'null'], format: uuid } } }
+      responses: { '200': { description: Updated }, '400': { description: Invalid input } }
+  /locations/{id}/status:
+    patch:
+      summary: Activate or safely deactivate a location
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [active], properties: { active: { type: boolean } } }
+      responses: { '200': { description: Updated }, '409': { description: Stock or active transfer prevents deactivation }, '503': { description: Stock safety integration unavailable } }
+  /transfers:
+    post:
+      summary: Request a stock transfer
+      parameters: [{ in: header, name: Idempotency-Key, required: true, schema: { type: string, minLength: 8, maxLength: 128 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceLocationId, destinationLocationId, items]
+              properties:
+                sourceLocationId: { type: string, format: uuid }
+                destinationLocationId: { type: string, format: uuid }
+                items:
+                  type: array
+                  items:
+                    oneOf:
+                      - { type: object, required: [kind, stockItemId], properties: { kind: { const: SERIALIZED_ITEM }, stockItemId: { type: string } } }
+                      - { type: object, required: [kind, productId, quantity], properties: { kind: { const: BULK_PRODUCT }, productId: { type: string }, quantity: { type: number, exclusiveMinimum: 0 } } }
+      responses: { '201': { description: Pending approval }, '422': { description: Unknown or inactive location } }
+  /transfers/{id}:
+    get:
+      summary: Retrieve transfer and history
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Transfer details }, '404': { description: Not found } }
+  /transfers/{id}/decision:
+    post:
+      summary: Approve or reject a transfer
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [approve], properties: { approve: { type: boolean }, note: { type: string, maxLength: 500 } } } } } }
+      responses: { '200': { description: Decision recorded }, '403': { description: Requester cannot approve their own transfer } }
+  /transfers/{id}/dispatch:
+    post:
+      summary: Dispatch after Stock Management confirmation
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: Idempotency-Key, required: true, schema: { type: string } }]
+      responses: { '200': { description: In transit }, '503': { description: Stock Management unavailable } }
+  /transfers/{id}/receipt:
+    post:
+      summary: Record receipt and any partial quantity
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }, { in: header, name: Idempotency-Key, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object } } } } } } }
+      responses: { '200': { description: Received or review required }, '503': { description: Stock Management unavailable } }
+  /transfers/{id}/review-resolution:
+    post:
+      summary: Resolve a transfer discrepancy with a manager note
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [note], properties: { note: { type: string, minLength: 1, maxLength: 500 } } } } } }
+      responses: { '200': { description: Review resolved }, '409': { description: Transfer is not under review } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, description: Local demo tokens only until IAM is integrated. }
