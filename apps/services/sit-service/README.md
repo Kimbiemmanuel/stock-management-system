@@ -27,6 +27,7 @@ Bearer tokens: `demo-site-admin`, `demo-requester`, `demo-manager`, `demo-storek
 ## HTTP endpoints
 
 - `GET /health/live`, `GET /health/ready`
+- `GET /` — service information and health route links for browser checks.
 - `POST /locations`, `GET /locations`, `GET /locations/{id}`, `PATCH /locations/{id}`, `PATCH /locations/{id}/status`
 - `POST /transfers` (requires `Idempotency-Key`), `GET /transfers/{id}`
 - `POST /transfers/{id}/decision`, `/dispatch`, `/receipt`, `/review-resolution`

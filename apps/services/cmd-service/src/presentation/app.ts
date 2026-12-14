@@ -12,6 +12,13 @@ export function createApp(logger: Logger, service?: RequestService, allowDemoAut
   const app = express(); app.disable('x-powered-by');
   const pinoHttp = pinoHttpImport as unknown as (options: { logger: Logger }) => express.RequestHandler;
   app.use(pinoHttp({ logger })); app.use(express.json({ limit: '64kb' }));
+  app.get('/', (_req, res) => res.status(200).json({
+    service: 'CMD — Internal Orders',
+    status: 'running',
+    health: { live: '/health/live', ready: '/health/ready' },
+    routes: { requests: '/internal-requests' },
+    apiSpec: 'docs/api/cmd-openapi.yaml (repository file)',
+  }));
   app.get('/health/live', (_req, res) => res.json({ status: 'ok' }));
   app.get('/health/ready', async (_req, res, next) => { try { await databaseCheck(); res.json({ status: 'ok' }); } catch (e) { next(e); } });
   if (service) {

@@ -13,6 +13,13 @@ class Repository implements RequestRepository {
 }
 
 describe('CMD HTTP boundary', () => {
+  it('identifies the service at the browser root URL', async () => {
+    const app = createApp(pino({ enabled: false }), new RequestService(new Repository(), { issue: async () => ({ movementId: 'm' }) }), true);
+    const response = await request(app).get('/');
+    expect(response.status).toBe(200);
+    expect(response.body.service).toBe('CMD — Internal Orders');
+    expect(response.body.health.ready).toBe('/health/ready');
+  });
   it('rejects unauthenticated requisition requests', async () => {
     const app = createApp(pino({ enabled: false }), new RequestService(new Repository(), { issue: async () => ({ movementId: 'm' }) }), true);
     expect((await request(app).post('/internal-requests').send({})).status).toBe(401);

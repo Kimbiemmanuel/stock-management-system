@@ -4,6 +4,12 @@ import pino from 'pino';
 import { createApp } from '../src/presentation/http/app.js';
 
 describe('SIT service foundation', () => {
+  it('identifies the service at the browser root URL', async () => {
+    const response = await request(createApp(pino({ enabled: false }), { check: async () => {} })).get('/');
+    expect(response.status).toBe(200);
+    expect(response.body.service).toBe('SIT — Sites and Transfers');
+    expect(response.body.health.ready).toBe('/health/ready');
+  });
   it('reports liveness without depending on the database', async () => {
     const check = vi.fn(async () => { throw new Error('database unavailable'); });
     const response = await request(createApp(pino({ enabled: false }), { check })).get('/health/live');

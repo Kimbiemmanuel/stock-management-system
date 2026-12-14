@@ -23,6 +23,7 @@ For the supervisor demonstration only, `.env.example` enables a local developmen
 ## Routes
 
 - `GET /health/live`, `GET /health/ready`
+- `GET /` — service information and health route links for browser checks.
 - `POST /internal-requests` — requires `Idempotency-Key`; department and item list.
 - `GET /internal-requests/{id}`
 - `POST /internal-requests/{id}/decision` — approve or reject with optional note.

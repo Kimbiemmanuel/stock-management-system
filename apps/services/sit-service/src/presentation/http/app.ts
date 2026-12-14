@@ -17,6 +17,13 @@ export function createApp(logger: Logger, database: DatabaseHealthCheck, locatio
   const pinoHttp = pinoHttpImport as unknown as (options: { logger: Logger }) => express.RequestHandler;
   app.use(pinoHttp({ logger }));
   app.use(express.json({ limit: '64kb' }));
+  app.get('/', (_req, res) => res.status(200).json({
+    service: 'SIT — Sites and Transfers',
+    status: 'running',
+    health: { live: '/health/live', ready: '/health/ready' },
+    routes: { locations: '/locations', transfers: '/transfers' },
+    apiSpec: 'docs/api/sit-openapi.yaml (repository file)',
+  }));
   app.get('/health/live', (_req, res) => res.status(200).json({ status: 'ok' }));
   app.get('/health/ready', async (_req, res, next) => {
     try {
