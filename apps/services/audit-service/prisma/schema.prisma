@@ -1,0 +1,39 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model AuditChainHead {
+  id           String   @id @db.VarChar(32)
+  lastSequence BigInt   @default(0)
+  lastHash     String   @db.Char(64)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model AuditEvent {
+  sequence     BigInt   @id
+  eventId      String   @unique @db.VarChar(128)
+  sourceService String  @db.VarChar(64)
+  actorId      String   @db.VarChar(128)
+  action       String   @db.VarChar(128)
+  recordType   String   @db.VarChar(128)
+  recordId     String   @db.VarChar(128)
+  siteId       String?  @db.VarChar(64)
+  occurredAt   DateTime @db.Timestamptz(3)
+  outcome      String   @db.VarChar(32)
+  previousHash String   @db.Char(64)
+  entryHash    String   @unique @db.Char(64)
+  ingestedAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([occurredAt, sequence])
+  @@index([actorId, occurredAt])
+  @@index([action, occurredAt])
+  @@index([recordType, recordId])
+  @@index([siteId, occurredAt])
+  @@index([sourceService, occurredAt])
+}

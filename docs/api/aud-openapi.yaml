@@ -1,0 +1,73 @@
+openapi: 3.1.0
+info:
+  title: Audit Service Read API
+  version: 1.0.0
+  description: Read and verify AUD ledger records. Event ingestion is RabbitMQ only.
+servers:
+  - url: http://localhost:3040
+paths:
+  /:
+    get:
+      summary: Service status
+      responses:
+        '200': { description: Process is responding }
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        '200': { description: Process is alive }
+  /health/ready:
+    get:
+      summary: Readiness probe
+      responses:
+        '200': { description: PostgreSQL, IAM and RabbitMQ are ready }
+        '503': { description: At least one required dependency is unavailable }
+  /audit-events:
+    get:
+      summary: Search audit events within the caller's authorized site scope
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: actorId, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: action, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: recordType, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: recordId, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: siteId, in: query, schema: { type: string, maxLength: 64 } }
+        - { name: sourceService, in: query, schema: { type: string, maxLength: 64 } }
+        - { name: afterSequence, in: query, schema: { type: string, pattern: '^[0-9]+$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200': { description: Chronological events in authorized scope }
+        '400': { description: Invalid query parameters }
+        '403': { description: IAM denied the operation }
+        '503': { description: IAM or persistence dependency unavailable }
+  /audit-events/integrity:
+    get:
+      summary: Verify the full append-only hash chain
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200': { description: Integrity result }
+        '403': { description: IAM denied the operation }
+        '503': { description: IAM or persistence dependency unavailable }
+  /audit-events/export:
+    get:
+      summary: Export up to 5000 scoped audit events
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: siteId, in: query, schema: { type: string, maxLength: 64 } }
+        - { name: afterSequence, in: query, schema: { type: string, pattern: '^[0-9]+$' } }
+      responses:
+        '200': { description: Export data; x-export-truncated indicates the 5000-row cap }
+        '400': { description: Invalid query parameters }
+        '403': { description: IAM denied the operation }
+        '503': { description: IAM or persistence dependency unavailable }
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Original user token validated by the configured IAM decision endpoint.
