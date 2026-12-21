@@ -243,7 +243,7 @@ export class PostgresAccountingRepository implements AccountingFactRepository {
   }
 
   private async markEvent(client: PoolClient, eventId: string, status: StoredEvent['processing_status'], reason: string | null) {
-    await client.query('UPDATE acc_events SET processing_status=$2,reason=$3,processed_at=CASE WHEN $2=\'PROCESSED\' THEN now() ELSE NULL END WHERE event_id=$1', [eventId, status, reason]);
+    await client.query('UPDATE acc_events SET processing_status=$2::text,reason=$3,processed_at=CASE WHEN $2::text=\'PROCESSED\' THEN now() ELSE NULL END WHERE event_id=$1', [eventId, status, reason]);
   }
 
   private async transaction<T>(action: (client: PoolClient) => Promise<T>): Promise<T> {
